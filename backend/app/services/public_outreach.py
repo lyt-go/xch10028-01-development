@@ -1,0 +1,45 @@
+"""公众传播 -- 考古成果公众科普资料管理。依赖各模块产出。"""
+from __future__ import annotations
+from typing import Any
+from app.services.base import BaseModuleService
+from app.store import store
+
+
+class PublicOutreachService(BaseModuleService):
+    MODULE = "public_outreach"
+    ENTITY = "传播资料"
+    LIST_FIELDS = ["资料名称", "传播主题", "目标受众", "资料形式", "发布时间", "制作人", "传播次数", "备注说明"]
+    REQUIRED_FIELDS = ["资料名称", "传播主题", "目标受众"]
+    STATUS_ORDER = ["制作中", "已发布", "已下架", "待更新"]
+    ACTION_RULES = {"发布资料": "已发布", "下架资料": "已下架", "更新内容": "待更新"}
+    NEGATIVE_ACTIONS = []
+    LINK_FIELD = "传播主题"
+    LINK_TARGET = "site_register"
+    LINK_TARGET_FIELD = "遗址名称"
+    CROSS_CHECK = [
+        {"actions": ["发布资料"], "module": "site_register",
+         "link_field": "传播主题", "target_field": "遗址名称",
+         "require_statuses": ["发掘中", "已回填", "已入库"], "require_exists": True},
+    ]
+
+    def outreach_material_sources(self, outreach_id: int) -> dict[str, Any]:
+        """传播资料素材源：汇总可用的发掘资料。"""
+        entry = store.find(self.MODULE, outreach_id)
+        if entry is None:
+            return {"ok": False, "message": f"传播资料 {outreach_id} 不存在"}
+        topic = entry.get("传播主题", "")
+        matched_sites = [r for r in store.rows("site_register")
+                         if topic in str(r.get("遗址名称", "")) or topic in str(r.get("遗址类型", ""))]
+        published_reports = [r for r in store.rows("field_report") if r.get("status") == "已发布"]
+        published_papers = [r for r in store.rows("academic_paper") if r.get("status") == "已发表"]
+        all_photos = store.rows("photography_log")
+        source_count = len(matched_sites) + len(published_reports) + len(published_papers)
+        return {
+            "ok": True, "outreach": entry,
+            "available_sites": len(matched_sites),
+            "available_reports": len(published_reports),
+            "available_papers": len(published_papers),
+            "available_photos": sum(1 for p in all_photos if p.get("status") == "已归档"),
+            "total_sources": source_count,
+            "ready_to_publish": source_count >= 2,
+        }
