@@ -16,7 +16,10 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/evidence.py  章节取证专用路由（凭单/补证/标记发表）
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/evidence_material.py     章节取证材料库（实测正文/配图）
+│   ├── app/services/evidence_application.py  取证申请、凭单与发表审定
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -75,3 +78,36 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 章节取证（证据欠项办理）
+
+田野报告章节在送审阶段可能存在证据欠项（如编辑补报、层位注明有误的配图）。
+论文作者引用章节前先在「章节取证」视图（`/chapter-evidence`，`EvidenceView.vue`）领取
+**章节取证凭单**，凭单长期绑定原申请号，补证后凭原申请号接续。
+
+- 取证材料严格按「报告编号 + 报告章节 + 所属遗址」圈定范围，邻遗址同名小节和图件不会混入。
+- 存疑配图只能列为「待核归属」，不能当作已取证材料；凭单写明**获准使用范围**与**仍待补齐的证据**。
+- 论文标记发表按凭单审定：只引已取证实测文字 → `只准文字继续`；引用存疑配图 → `全节挂起`；
+  该节证据齐全 → `全节获准`。发表记录关联实测正文、待核配图、已取证配图和原稿编号，并保存实际获准范围。
+- 配图归属确认或补齐后，原申请号下的凭单重新核定、留痕，被挂起的发表记录可凭原申请号接续。
+
+专用接口（独立于通用资源路由，业务判断全部在服务层）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/evidence/applications` | 发起章节取证申请并开具凭单 |
+| POST | `/api/evidence/applications/{id}/bad-figure` | 补报层位有误配图，凭单收窄为部分取证 |
+| POST | `/api/evidence/applications/{id}/supplement` | 补齐配图并确认归属，重新核定凭单 |
+| POST | `/api/evidence/materials/{id}/confirm` | 确认待核配图归属并接续原申请 |
+| GET | `/api/evidence/applications` | 按论文/报告查询申请与凭单留痕 |
+| GET | `/api/evidence/materials` | 按报告章节查询取证材料 |
+| POST | `/api/evidence/papers/{paper_id}/mark-publication` | 论文标记发表，按凭单审定获准范围 |
+| GET | `/api/evidence/publications` | 查询标记发表记录（可按原申请号） |
+| POST | `/api/evidence/publications/{id}/resume` | 补证后凭原申请号接续被挂起的发表 |
+
+端到端场景验证（PAPER-72 引用 FIEL-0812 第三节）：
+
+```bash
+# 先起后端，再执行（用标准库 urllib，无需额外依赖）
+python3 backend/tests/test_evidence_e2e.py
+```
